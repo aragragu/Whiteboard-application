@@ -12,14 +12,12 @@ COPY package*.json ./
 COPY tsconfig.json ./
 COPY src ./src
 
-RUN npm ci
+RUN npm install
 
 RUN npm run build
 
-RUN mkdir -p data uploads \
-  && chown -R node:node /app
+RUN mkdir -p /app/data /app/uploads
 
-USER node
 
 EXPOSE 3001
 

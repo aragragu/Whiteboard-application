@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import bcrypt from 'bcrypt';
 import { getDb } from '../config/db';
+import { checkAuthentication } from '../middleware/auth';
 import {
 	registerFastifySchema,
 	loginFastifySchema,
@@ -82,14 +83,8 @@ export async function authRoutes(fastify: FastifyInstance) {
 	});
 
 
-	fastify.get('/me', async (req: FastifyRequest, reply: FastifyReply) => {
-		try {
-			await req.jwtVerify();
-			const user = req.user as { id: number; email: string };
-			return reply.status(200).send({ user: { id: user.id, email: user.email } });
-		} catch {
-			return reply.status(401).send({ error: 'Not authenticated' });
-		}
+	fastify.get('/me', { preHandler: checkAuthentication }, async (req: FastifyRequest, reply: FastifyReply) => {
+		return reply.status(200).send({ user: { id: req.user.id, email: req.user.email } });
 	});
 
 	// ── Logout ────────────────────────────────────────────────────────────────

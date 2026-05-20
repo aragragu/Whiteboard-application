@@ -6,15 +6,18 @@ services:
     container_name: whiteboard-backend
     environment:
       - PORT=${BACKEND_PORT:-3001}
+      - HOST=0.0.0.0
       - DB_PATH=/app/data/whiteboard.db
       - JWT_SECRET=${JWT_SECRET}
       - COOKIE_SECRET=${COOKIE_SECRET}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
+      - NODE_ENV=${NODE_ENV:-development}
+      - UPLOAD_DIR=/app/uploads
     volumes:
       - ./backend/data:/app/data
       - ./backend/uploads:/app/uploads
     ports:
-      - "3001:3001"
+      - "${BACKEND_PORT:-3001}:3001"
     networks:
       - app-network
     restart: unless-stopped
@@ -24,8 +27,12 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://backend:3001}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
+        BACKEND_PROXY_TARGET: ${BACKEND_PROXY_TARGET:-http://backend:3001}
     container_name: whiteboard-frontend
+    environment:
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-/api}
+      - BACKEND_PROXY_TARGET=${BACKEND_PROXY_TARGET:-http://backend:3001}
     ports:
       - "3000:3000"
     networks:
