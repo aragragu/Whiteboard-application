@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+	--foreground-rgb: 15, 23, 42;
+	--background-start-rgb: 248, 250, 252;
+	--background-end-rgb: 255, 255, 255;
+}
+
+body {
+	color: rgb(var(--foreground-rgb));
+	background: rgb(var(--background-start-rgb));
+}
+
+/* Layer utility for custom animations (like our slide-in toasts) */
+@layer utilities {
+	@keyframes slideIn {
+		from {
+			transform: translateY(1rem);
+			opacity: 0;
+		}
+
+		to {
+			transform: translateY(0);
+			opacity: 1;
+		}
+	}
+
+	.animate-slide-in {
+		animation: slideIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+	}
+}
+
+/* Smooth out the canvas interactions */
+.konvajs-content {
+	cursor: crosshair;
+}
