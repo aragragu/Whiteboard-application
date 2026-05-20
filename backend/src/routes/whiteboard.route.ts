@@ -1,105 +1,95 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import path from 'path';
 import fs from 'fs';
-import { db } from '../config/db';
+import crypto from 'crypto';
+import { getDb } from '../config/db';
 import { checkAuthentication } from '../middleware/auth';
 import {
 	getWhiteboardFastifySchema,
 	saveWhiteboardFastifySchema,
 	uploadImageFastifySchema,
-	saveWhiteboardZodSchema
+	saveWhiteboardZodSchema,
 } from '../schemas/whiteboard.schema';
+import { env } from '../config/env';
+
+const ALLOWED_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
+const ALLOWED_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
 
 export async function whiteboardRoutes(fastify: FastifyInstance) {
 
-	// Bind authorization checks automatically across all subsequent routes
 	fastify.addHook('preHandler', checkAuthentication);
 
-	// =========================================================================
-	// 1. GET WHITEBOARD STATE
-	// =========================================================================
-	fastify.get('/whiteboard', { schema: getWhiteboardFastifySchema }, async (request: FastifyRequest, reply: FastifyReply) => {
+	// ── GET whiteboard ────────────────────────────────────────────────────────
+	fastify.get('/whiteboard', { schema: getWhiteboardFastifySchema }, async (req: FastifyRequest, reply: FastifyReply) => {
 		try {
-			const activeUserId = request.user.id;
-			const board = db.prepare('SELECT state FROM whiteboards WHERE user_id = ?').get(activeUserId) as any;
-
-			if (!board) {
-				return reply.status(200).send({ state: "[]" });
-			}
-
-			return reply.status(200).send({ state: board.state });
+			const db = getDb();
+			const board = db.prepare('SELECT state FROM whiteboards WHERE user_id = ?').get(req.user.id) as { state: string } | undefined;
+			return reply.status(200).send({ state: board?.state ?? '[]' });
 		} catch (error) {
+			req.log.error(error, 'Failed to load whiteboard');
 			return reply.status(500).send({ error: 'Failed to retrieve whiteboard state' });
 		}
 	});
 
-	// =========================================================================
-	// 2. SAVE WHITEBOARD STATE
-	// =========================================================================
-	fastify.post('/whiteboard/save', { schema: saveWhiteboardFastifySchema }, async (request: FastifyRequest, reply: FastifyReply) => {
-		// Structural internal programmatic check via Zod parsing logic
-		const result = saveWhiteboardZodSchema.safeParse(request.body);
-
+	// ── SAVE whiteboard ───────────────────────────────────────────────────────
+	fastify.post('/whiteboard/save', { schema: saveWhiteboardFastifySchema }, async (req: FastifyRequest, reply: FastifyReply) => {
+		const result = saveWhiteboardZodSchema.safeParse(req.body);
 		if (!result.success) {
-			const firstError = result.error.errors[0].message;
-			return reply.status(400).send({ error: firstError });
+			return reply.status(400).send({ error: result.error.errors[0].message });
 		}
 
 		try {
-			const activeUserId = request.user.id;
-			const { state } = result.data;
+			const db = getDb();
+			db.prepare(`
+				INSERT INTO whiteboards (user_id, state, updated_at)
+				VALUES (?, ?, CURRENT_TIMESTAMP)
+				ON CONFLICT(user_id)
+				DO UPDATE SET state = excluded.state, updated_at = CURRENT_TIMESTAMP
+			`).run(req.user.id, result.data.state);
 
-			const saveQuery = db.prepare(`
-  				INSERT INTO whiteboards (user_id, state, updated_at)
-  				VALUES (?, ?, CURRENT_TIMESTAMP)
-  				ON CONFLICT(user_id)
-  				DO UPDATE SET state = excluded.state, updated_at = CURRENT_TIMESTAMP
-			`);
-
-			saveQuery.run(activeUserId, state);
 			return reply.status(200).send({ message: 'Whiteboard saved successfully!' });
-
 		} catch (error) {
+			req.log.error(error, 'Failed to save whiteboard');
 			return reply.status(500).send({ error: 'Failed to save whiteboard state' });
 		}
 	});
 
-	// =========================================================================
-	// 3. UPLOAD IMAGE
-	// =========================================================================
-	fastify.post('/upload', { schema: uploadImageFastifySchema }, async (request: FastifyRequest, reply: FastifyReply) => {
+	// ── UPLOAD image ──────────────────────────────────────────────────────────
+	fastify.post('/upload', { schema: uploadImageFastifySchema }, async (req: FastifyRequest, reply: FastifyReply) => {
 		try {
-			const data = await request.file();
-
+			const data = await req.file();
 			if (!data) {
 				return reply.status(400).send({ error: 'No image file uploaded' });
 			}
 
-			const allowedExtensions = ['.png', '.jpg', '.jpeg', '.webp'];
-			const fileExtension = path.extname(data.filename).toLowerCase();
+			const ext = path.extname(data.filename).toLowerCase();
 
-			if (!allowedExtensions.includes(fileExtension)) {
+			// Validate both extension and MIME type
+			if (!ALLOWED_EXTENSIONS.includes(ext)) {
 				return reply.status(400).send({ error: 'Only PNG, JPEG, and WebP images are allowed' });
 			}
+			if (!ALLOWED_MIMES.includes(data.mimetype)) {
+				return reply.status(400).send({ error: 'Invalid file MIME type' });
+			}
 
-			const uniqueFilename = `${Date.now()}-${Math.round(Math.random() * 1E9)}${fileExtension}`;
-			const uploadFolder = process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads');
-			const fullTargetFilePath = path.join(uploadFolder, uniqueFilename);
+			const uniqueFilename = `${crypto.randomUUID()}${ext}`;
+			const uploadFolder = path.resolve(env.UPLOAD_DIR);
+			const fullPath = path.join(uploadFolder, uniqueFilename);
 
-			// Wait for write stream 'finish' to ensure files are fully written to hardware disk
 			await new Promise<void>((resolve, reject) => {
-				const writeStream = fs.createWriteStream(fullTargetFilePath);
-
+				const writeStream = fs.createWriteStream(fullPath);
 				data.file.pipe(writeStream);
-
-				writeStream.on('finish', () => resolve());
-				writeStream.on('error', (err) => reject(err));
+				writeStream.on('finish', resolve);
+				writeStream.on('error', (err) => {
+					// Clean up partial file so it doesn't linger on disk
+					fs.unlink(fullPath, () => { });
+					reject(err);
+				});
 			});
 
-			const filePublicUrl = `/uploads/${uniqueFilename}`;
-			return reply.status(201).send({ url: filePublicUrl });
-
+			return reply.status(201).send({ url: `/uploads/${uniqueFilename}` });
 		} catch (error) {
+			req.log.error(error, 'File upload failed');
 			return reply.status(500).send({ error: 'File upload failed unexpectedly' });
 		}
 	});

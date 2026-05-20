@@ -55,7 +55,7 @@ export default function RegisterPage() {
 		setIsSubmitting(true);
 		try {
 			await registerUser(email, password);
-		} catch (error) {
+		} catch  {
 			// Handled globally inside context routines
 		} finally {
 			setIsSubmitting(false);

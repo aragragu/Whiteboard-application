@@ -15,31 +15,17 @@ export default function LoginPage() {
 	const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
 	const [isSubmitting, setIsSubmitting] = useState(false);
 
-	// 🔐 Redirect if already authenticated (added)
 	useEffect(() => {
 		if (!authLoading && isAuthenticated) {
 			router.push('/dashboard');
 		}
 	}, [authLoading, isAuthenticated, router]);
 
-	// Show loader while checking auth (added)
-	if (authLoading) {
-		return (
-			<div className="flex min-h-screen items-center justify-center bg-slate-50">
-				<Loader2 className="h-6 w-6 text-indigo-600 animate-spin" />
-			</div>
-		);
-	}
-
-	// If authenticated, return null (redirect will happen) (added)
-	if (isAuthenticated) return null;
-
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
 		setErrors({});
 
 		const validation = loginSchema.safeParse({ email, password });
-
 		if (!validation.success) {
 			const fieldErrors: typeof errors = {};
 			validation.error.errors.forEach((err) => {
@@ -54,12 +40,20 @@ export default function LoginPage() {
 		setIsSubmitting(true);
 		try {
 			await login(email, password);
-		} catch (error) {
-			// Caught and displayed via global Toast context
+		} catch {
+			// handled in AuthContext via toast
 		} finally {
 			setIsSubmitting(false);
 		}
 	};
+
+	if (authLoading || isAuthenticated) {
+		return (
+			<div className="flex min-h-screen items-center justify-center bg-slate-50">
+				<Loader2 className="h-6 w-6 text-indigo-600 animate-spin" />
+			</div>
+		);
+	}
 
 	return (
 		<div className="flex min-h-screen items-center justify-center px-4 py-12 sm:px-6 lg:px-8 bg-slate-50">
@@ -69,7 +63,7 @@ export default function LoginPage() {
 						<LogIn className="h-6 w-6" />
 					</div>
 					<h2 className="mt-6 text-3xl font-bold tracking-tight text-slate-900">Welcome back</h2>
-					<p className="mt-2 text-sm text-slate-600">Sign in to access your digital whiteboard</p>
+					<p className="mt-2 text-sm text-slate-600">Sign in to your workspace</p>
 				</div>
 
 				<form className="mt-8 space-y-4" onSubmit={handleSubmit}>
@@ -83,8 +77,10 @@ export default function LoginPage() {
 								type="email"
 								value={email}
 								onChange={(e) => setEmail(e.target.value)}
-								autoComplete="new-password"
-								className={`block w-full rounded-xl border pl-10 pr-3 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 sm:text-sm ${errors.email ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500' : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-500'
+								autoComplete="email"
+								className={`block w-full rounded-xl border pl-10 pr-3 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 sm:text-sm ${errors.email
+										? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500'
+										: 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-500'
 									}`}
 								placeholder="you@example.com"
 							/>
@@ -102,8 +98,10 @@ export default function LoginPage() {
 								type="password"
 								value={password}
 								onChange={(e) => setPassword(e.target.value)}
-								autoComplete="new-password"
-								className={`block w-full rounded-xl border pl-10 pr-3 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 sm:text-sm ${errors.password ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500' : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-500'
+								autoComplete="current-password"
+								className={`block w-full rounded-xl border pl-10 pr-3 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 sm:text-sm ${errors.password
+										? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500'
+										: 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-500'
 									}`}
 								placeholder="••••••••"
 							/>
@@ -121,7 +119,7 @@ export default function LoginPage() {
 				</form>
 
 				<p className="text-center text-sm text-slate-600 mt-4">
-					Don't have an account?{' '}
+					Don&apos;t have an account?{' '}
 					<Link href="/register" className="font-medium text-indigo-600 hover:text-indigo-500">
 						Create one here
 					</Link>

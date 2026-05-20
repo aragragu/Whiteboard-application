@@ -8,88 +8,70 @@ import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
 
-
-// Verify and track direct relational database connections
-import { db } from './config/db';
 dotenv.config();
 
-// Route targets
+import { initializeDatabase } from './config/db';
+import { env } from './config/env';
 import { authRoutes } from './routes/auth.route';
 import { whiteboardRoutes } from './routes/whiteboard.route';
 
 const fastify: FastifyInstance = Fastify({
-	logger: true
+	logger: true,
+	bodyLimit: env.BODY_LIMIT,
 });
 
-// FIX: Elimination of fallback tokens during active deployment pipelines
-if (!process.env.JWT_SECRET || !process.env.COOKIE_SECRET) {
-	console.error("FATAL MISCONFIGURATION ERROR: JWT_SECRET or COOKIE_SECRET environment parameters are empty.");
-	process.exit(1);
-}
-
-const staticUploadPath = path.resolve(process.env.UPLOAD_DIR ?? path.join(process.cwd(), 'uploads'));
+const staticUploadPath = path.resolve(env.UPLOAD_DIR);
 if (!fs.existsSync(staticUploadPath)) {
 	fs.mkdirSync(staticUploadPath, { recursive: true });
 }
 
-async function configureApplicationModules() {
-
-	// 1. Core Web Client CORS link hooks
+async function registerPlugins() {
 	await fastify.register(cors, {
-		origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+		origin: env.FRONTEND_URL,
 		credentials: true,
-		methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']
+		methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
 	});
 
-	// 2. Cookie processor setup
 	await fastify.register(cookie, {
-		secret: process.env.COOKIE_SECRET
+		secret: env.COOKIE_SECRET,
 	});
 
-	// 3. JWT verification integration mapping directly to cookies
 	await fastify.register(jwt, {
-		secret: process.env.JWT_SECRET,
+		secret: env.JWT_SECRET,
 		cookie: {
 			cookieName: 'token',
-			signed: false
-		}
+			signed: false,
+		},
 	});
 
-	// 4. Multi-part form stream configuration limits
 	await fastify.register(multipart, {
-		limits: {
-			fileSize: 1024 * 1024 * 5
-		}
+		limits: { fileSize: 5 * 1024 * 1024 },
 	});
 
-	// 5. Connect filesystem static media mount lookups
 	await fastify.register(fastifyStatic, {
 		root: staticUploadPath,
-		prefix: '/uploads/'
+		prefix: '/uploads/',
 	});
 
+	fastify.get('/health', async (_req, reply) => {
+		return reply.status(200).send({ status: 'ok' });
+	});
 
-
-	// Mount clean linear API routes
 	await fastify.register(authRoutes, { prefix: '/api/auth' });
 	await fastify.register(whiteboardRoutes, { prefix: '/api' });
 }
 
-async function startEngineBootstrap() {
+async function startServer() {
 	try {
-		console.log("Starting backend structural components...");
-		await configureApplicationModules();
+		initializeDatabase();
+		await registerPlugins();
 
-		const instancePort = Number(process.env.PORT) || 3001;
-		const bindHostAddress = process.env.HOST || '0.0.0.0';
-
-		await fastify.listen({ port: instancePort, host: bindHostAddress });
-		console.log(`Whiteboard Backend operational at: http://${bindHostAddress}:${instancePort}`);
-
+		await fastify.listen({ port: env.PORT, host: env.HOST });
+		console.log(`Backend running at: http://${env.HOST}:${env.PORT}`);
 	} catch (error) {
 		fastify.log.error(error);
 		process.exit(1);
 	}
 }
 
-startEngineBootstrap();
+startServer();

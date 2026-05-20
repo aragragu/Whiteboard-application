@@ -2,18 +2,24 @@ FROM node:20-slim
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y \
-  python3 \
-  make \
-  g++ \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 \
+    make \
+    g++ \
   && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
-RUN npm install
+COPY tsconfig.json ./
+COPY src ./src
 
-COPY . .
+RUN npm ci
 
 RUN npm run build
+
+RUN mkdir -p data uploads \
+  && chown -R node:node /app
+
+USER node
 
 EXPOSE 3001
 
